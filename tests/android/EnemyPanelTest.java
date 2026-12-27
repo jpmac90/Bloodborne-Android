@@ -18,14 +18,15 @@ public final class EnemyPanelTest {
     static void check(boolean ok,String what) { if (!ok) throw new AssertionError(what); }
 
     static final class Java2D implements EnemyPanel.Pen {
-        final Graphics2D g; final Font[] faces; float minX=1e9f, minY=1e9f, maxX, maxY;
+        final Graphics2D g; final Font[] faces; float wide=1; // wide: a font this much wider
+        float minX=1e9f, minY=1e9f, maxX, maxY;
         Java2D(BufferedImage image,Font title) {
             g=image.createGraphics(); faces=new Font[]{title,new Font(Font.SANS_SERIF,Font.PLAIN,1),new Font(Font.SANS_SERIF,Font.BOLD,1)};
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS,RenderingHints.VALUE_FRACTIONALMETRICS_ON);
         }
         void see(float l,float t,float r,float b) { minX=Math.min(minX,l); minY=Math.min(minY,t); maxX=Math.max(maxX,r); maxY=Math.max(maxY,b); }
-        @Override public float width(String s,int face,float size) { return (float)faces[face].deriveFont(size).getStringBounds(s,g.getFontRenderContext()).getWidth(); }
+        @Override public float width(String s,int face,float size) { return (float)faces[face].deriveFont(size).getStringBounds(s,g.getFontRenderContext()).getWidth()*wide; }
         @Override public void text(String s,float x,float y,int face,float size,int color) {
             g.setFont(faces[face].deriveFont(size)); g.setColor(new Color(color,true)); g.drawString(s,x,y);
             see(x,y-size*.8f,x+width(s,face,size),y+size*.2f);
@@ -79,13 +80,13 @@ public final class EnemyPanelTest {
         EnemyState.Enemy unknown=sample(EnemyState.LOCK,-1,0,1); unknown.flags=0;
         BufferedImage scratch=new BufferedImage(8,8,BufferedImage.TYPE_INT_RGB);
         for (int[] size:new int[][]{{1920,1080},{1280,720},{1240,1080},{2400,1080},{960,540},{1080,1920}}) for (float dp:new float[]{1.5f,2,2.5f,3})
-            for (float part:new float[]{0,.18f,.32f,.7f}) for (int corner=0;corner<5;++corner) for (boolean shown:new boolean[]{true,false})
+            for (float part:new float[]{0,.18f,.32f,.7f}) for (int corner=0;corner<5;++corner) for (float wide:new float[]{1,1.3f}) for (boolean shown:new boolean[]{true,false})
                 for (EnemyState.Enemy one:new EnemyState.Enemy[]{full,unknown,sample(EnemyState.BOSS_BAR,500000,5,10)}) {
                     if (size[1]/dp<300 || size[0]/dp<400) continue; // smaller than any phone in landscape
                     float side=part*Math.min(size[0],size[1]), l=corner%2==0 ? 8 : size[0]-side-8, t=corner<2 ? 8 : corner<4 ? size[1]-side-8 : (size[1]-side)/2;
-                    Java2D pen=new Java2D(scratch,title); EnemyPanel p=new EnemyPanel();
+                    Java2D pen=new Java2D(scratch,title); pen.wide=wide; EnemyPanel p=new EnemyPanel();
                     p.layout(one,1,2,true,size[0],size[1],l,t,side,shown,dp); p.draw(pen,dp);
-                    String where=size[0]+"x"+size[1]+" dp "+dp+" side "+part+" corner "+corner+" shown "+shown+" npc "+one.npc;
+                    String where=size[0]+"x"+size[1]+" dp "+dp+" side "+part+" corner "+corner+" shown "+shown+" font "+wide+" npc "+one.npc;
                     check(pen.minX>=0 && pen.minY>=0 && pen.maxX<=size[0] && pen.maxY<=size[1],"off the screen: "+where+" ["+pen.minX+" "+pen.minY+" "+pen.maxX+" "+pen.maxY+"]");
                     check(pen.minX>=p.left-1 && pen.maxX<=p.left+p.width+1 && pen.maxY<=p.top+p.height+1,"outside the panel: "+where);
                     if (shown && side>0 && size[0]-side-8-24*dp>=140*dp) check(p.left>=l+side || p.left+p.width<=l || p.top>=t+side || p.top+p.height<=t,"over the mini map: "+where);
