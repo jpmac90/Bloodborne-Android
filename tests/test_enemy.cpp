@@ -5,7 +5,9 @@
 #include "../src/enemy/enemy_stats.cpp"
 #include "../src/enemy/host.cpp"
 #include "enemy_fake_game.hpp"
+#include <atomic>
 #include <chrono>
+#include <thread>
 #undef NDEBUG
 #include <cassert>
 
@@ -112,7 +114,7 @@ void make_game() {
     image = static_cast<std::uint8_t*>(mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0));
     assert(image != MAP_FAILED);
     std::memcpy(image + 0x18db3c0, kBuild, sizeof kBuild); std::memcpy(image + 0x13cfc00, kFlags, sizeof kFlags);
-    man = fake::make(0xb00); flow = fake::make(0xb20); helper = fake::make(0x60); remo = fake::make(0x200); session = fake::make(0x130); flag_man = fake::make(0x40); repository = fake::make(0x70 + 63 * 0x48);
+    man = fake::world_man; flow = fake::make(0xb20); helper = fake::make(0x60); remo = fake::make(0x200); session = fake::make(0x130); flag_man = fake::make(0x40); repository = fake::make(0x70 + 63 * 0x48);
     std::uint8_t *data_man = fake::make(0x20), *record = fake::make(0x100), *owner = fake::make(0x10);
     put(data_man, 8, fake::u(record)); put(record, 0x70, static_cast<std::int32_t>(fake::arcane)); put(owner, 8, fake::u(remo)); put(session, 0x124, 0);
     helper[0x50] = 1; flow[0xb11] = 1;
@@ -134,7 +136,7 @@ int differ(const std::vector<BbScreenTri>& a, const std::vector<BbScreenTri>& b)
     }
     return 0;
 }
-void fresh() { if (g_map) publish(1, nullptr, 0); g_target.reset(); g_enemy_handle = 0; g_enemy = Enemy{}; g_up = false; g_hunter = 0; ++g_changes; }
+void fresh() { if (g_map) publish(1, nullptr, 0); g_target.reset(); g_held = g_switch = 0; g_pool_known = false; g_enemy_handle = 0; g_enemy = Enemy{}; g_up = false; g_hunter = 0; ++g_changes; }
 void write_file(const std::string& path, const std::string& text) { std::FILE* f = std::fopen(path.c_str(), "w"); assert(f); std::fwrite(text.data(), 1, text.size(), f); std::fclose(f); }
 }  // namespace
 
@@ -213,7 +215,7 @@ int main() {
     }
     // A hunter whose row the game keeps in it, and another player.
     put(static_cast<std::uint8_t*>(fake::chars[5].ins), 0x550, std::int32_t{6590}); put(static_cast<std::uint8_t*>(fake::chars[5].ins), 0x558, row_at("NpcParam", 6590, nullptr));
-    const auto step_now = [&](const float* p) { fake::lock(p); g_listed = false; frame(); return sent().size(); };
+    const auto step_now = [&](const float* p) { fake::lock(p); for (int i = 0; i < 2; ++i) { g_listed = false; frame(); } return sent().size(); };
     fresh(); assert(step_now(eileen) && g_enemy.name == "Eileen the Crow" && g_enemy.stats);
     {
         std::uint8_t *players = fake::make(0x38 * 4); put(players, 0x38, fake::u(fake::chars[6].ins)); put(players, 0, fake::u(fake::player));
@@ -222,6 +224,31 @@ int main() {
         fresh(); assert(!step_now(other)); assert(step_now(spirit));
         put(man, 0x30, 0u); fresh(); assert(step_now(other) && !g_enemy.stats);
         put(session, 0x124, 6); assert(api_world_state(&w) == 0 && (w.flags & BB_WORLD_VISITING)); put(session, 0x124, 0);
+    }
+    // What John saw on the phone: the hunter turning to the Doll, or to an enemy, is not a lock-on; and one that is held shows at once.
+    {
+        const auto faces = [&](const float* p, int n) { fake::lock(nullptr); fake::face(p); std::size_t most = 0; for (int i = 0; i < n; ++i) { g_listed = false; frame(); most = std::max(most, sent().size()); } return most; };
+        fresh(); assert(!faces(spirit, 30) && !faces(boss, 30)); assert(step_now(spirit) && g_enemy.name == "Huntsman");
+        // With its lock-on points: the owner, not the nearest body, also while the game rebuilds the pool and moves everyone.
+        const float away[3] = {9, 1, 9};
+        fake::lock_point(2, away, 0x10008001, false); fake::lock_point(5, spirit, 0x10008002, true); fresh(); assert(step_now(spirit) && g_enemy.name == "Hunting Dog" && g_pool_known);
+        std::atomic<bool> stop{false};
+        std::uint8_t* e = fake::lock_man + 0x20;
+        const std::vector<std::uint8_t> full(e, e + 0x2800);
+        std::thread game([&] {
+            for (int i = 0; !stop; ++i) {
+                float p[3] = {spirit[0] + std::sin(i * .01f) * .3f, spirit[1], spirit[2]};
+                std::memset(e, 0, 0x2800); std::memcpy(e, full.data(), full.size());
+                std::memcpy(e + 5 * 0xa0, p, 12); std::memcpy(fake::follow_cam + 0x250, p, 12); std::memcpy(fake::player + 0x100, p, 12);
+                fake::player[0xf8] = i % 3 == 0; usleep(200);
+            }
+        });
+        int wrong = 0, none = 0;
+        for (int i = 0; i < 3000; ++i) { g_listed = false; frame(); wrong += g_enemy.name != "Hunting Dog"; none += sent().empty(); }
+        stop = true; game.join();
+        std::printf("while the game goes on: %d wrong, %d without, of 3000\n", wrong, none);
+        assert(!wrong && !none);
+        fake::no_lock_points(); fresh();
     }
     // Menus, cutscenes, loading, the title.
     const auto down = [&](std::uint8_t* p, std::size_t off, std::uint8_t v) { fresh(); assert(step_now(spirit)); const std::uint8_t was = p[off]; p[off] = v; assert(!step_now(spirit)); p[off] = was; assert(step_now(spirit)); };
@@ -260,7 +287,7 @@ int main() {
     assert(wait([&] { return real(24) < full - 200; }));
     write_file(options, "width=460\nheight=704\nunit=14\nattack=300\n");
     assert(wait([&] { return real(20) == 357.f; }));
-    fake::lock(nullptr); assert(wait([&] { return number(16) == 0; }));
+    fake::lock(nullptr); fake::face(spirit); assert(wait([&] { return number(16) == 0; }));
     std::remove(file.c_str()); std::remove(options.c_str()); rmdir(folder);
     std::puts("enemy panel host: passed");
     std::_Exit(0);  // the thread goes on

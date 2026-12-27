@@ -132,10 +132,30 @@ inline void text(std::uint32_t category, const std::vector<std::pair<std::uint32
     put(categories, category * 8, u(f));
 }
 inline std::uint8_t* player = nullptr;
-inline void lock(const float* p) {
+inline std::uint8_t *lock_man = nullptr, *follow_cam = nullptr, *world_man = nullptr;
+inline void lock_manager() {
+    std::uint8_t* owner = make(0x100);
+    lock_man = make(0x2980); follow_cam = make(0x350); world_man = make(0xb00);
+    put(lock_man, 0x2830, u(owner)); put(owner, 0x60, u(follow_cam)); put(world_man, 0x60, u(player));
+    for (const auto& [bn, p] : {std::pair{0x593e860ull, lock_man}, std::pair{0x593e878ull, world_man}}) { image[bn].resize(8); put(image[bn].data(), 0, u(p)); }
+}
+// The hunter turns to someone: not a lock-on.
+inline void face(const float* p) {
     player[0xf8] = p ? 1 : 0;
     if (p) std::memcpy(player + 0x100, p, 12);
 }
+inline void lock(const float* p) {
+    face(p);
+    lock_man[0x2820] = p ? 1 : 0;
+    if (p) std::memcpy(follow_cam + 0x250, p, 12);
+}
+// The n-th entry of the pool of lock-on points: where, whose, whether it is marked as the one held.
+inline void lock_point(int n, const float* p, std::uint32_t handle, bool marked) {
+    std::uint8_t *e = lock_man + 0x20 + n * 0xa0, *point = make(0x90);
+    std::memcpy(e, p, 12); std::memcpy(point, p, 12); put(point, 0x78, handle);
+    put(e, 0x88, u(point)); e[0x90] = marked ? 0x30 : 0x10;
+}
+inline void no_lock_points() { std::memset(lock_man + 0x20, 0, 0x2800); }
 inline void slot(bb::ITEMLOT_PARAM_ST& r, int i, std::int32_t item, std::int32_t category, std::uint16_t base, std::uint8_t count = 1, std::uint16_t later = 0,
                  std::int32_t flag = 0, bool luck = false) {
     auto* b = reinterpret_cast<std::uint8_t*>(&r);
@@ -183,6 +203,7 @@ inline void game() {
     for (int i = 0; i < 8; ++i) slot(lots[2000], i, 900 + i, 4, 10);
     for (std::uint32_t i = 1; i < 4; ++i) for (int k2 = 0; k2 < 8; ++k2) slot(lots[2000 + i], k2, 950 + k2, 4, 10, 3);
     player = make(0x400);
+    lock_manager();
     BbChr me = chr(0x10000000, -1, 0, 500, 800, 0, 0, 0, player);
     me.is_player = 1;
     chars = {me};
