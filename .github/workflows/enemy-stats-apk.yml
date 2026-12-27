@@ -1,0 +1,43 @@
+# Builds the app with the enemy panel from the released APK of the same version (tools/android/build_enemy_apk.sh).
+# Actions > "Enemy stats APK" > Run workflow; the APK is the run's artifact. Each run signs with a new key unless the
+# repository has the secrets ENEMY_KEYSTORE_BASE64 (alias bloodborne) and ENEMY_KEYSTORE_PASSWORD.
+name: Enemy stats APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;29.0.14206865"
+      - name: Tests
+        run: |
+          mkdir -p out/enemy-java
+          cc -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_enemy.c -lm -o out/enemy-test
+          BB_ENEMY_TEST_DUMP=out/enemy.shm out/enemy-test
+          javac -encoding UTF-8 -d out/enemy-java tools/android/frontend/src/com/ducvd89/bloodborne/Enemy{Names,State,Panel}.java tests/android/EnemyPanelTest.java
+          java -Djava.awt.headless=true -cp out/enemy-java com.ducvd89.bloodborne.EnemyPanelTest out/enemy.shm tools/android/frontend/res/font/im_fell_english.ttf
+      - name: Build
+        env:
+          KEY: ${{ secrets.ENEMY_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ENEMY_KEYSTORE_PASSWORD }}
+        run: |
+          version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' tools/android/frontend/AndroidManifest.xml)
+          curl -sfL -o "$RUNNER_TEMP/release.apk" "https://github.com/ducvd89/Bloodborne-Android/releases/download/android-$version/Bloodborne-$version.apk"
+          export BB_ANDROID_SDK=$ANDROID_HOME BB_NDK=$ANDROID_HOME/ndk/29.0.14206865
+          if [[ -n $KEY ]]; then
+              base64 -d <<<"$KEY" > "$RUNNER_TEMP/key"; printf '%s' "$PASSWORD" > "$RUNNER_TEMP/pass"
+              export BB_KEYSTORE=$RUNNER_TEMP/key BB_KEYSTORE_PASS_FILE=$RUNNER_TEMP/pass
+          fi
+          bash tools/android/build_enemy_apk.sh "$RUNNER_TEMP/release.apk" "$PWD/out/apk/Bloodborne-$version-enemy-stats.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: enemy-stats-apk
+          path: out/apk/*.apk
