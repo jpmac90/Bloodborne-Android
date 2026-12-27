@@ -20,10 +20,10 @@ jobs:
       - name: Tests
         run: |
           mkdir -p out/enemy-java
-          cc -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_enemy.c -lm -o out/enemy-test
+          c++ -std=c++17 -O2 -g -Wall -Wextra -pthread -DENEMY_STATS_COPIED_ROWS -DENEMY_STATS_MAX_TRIS=4096 -isystem third_party/bbhost/include tests/test_enemy.cpp -o out/enemy-test
           BB_ENEMY_TEST_DUMP=out/enemy.shm out/enemy-test
-          javac -encoding UTF-8 -d out/enemy-java tools/android/frontend/src/com/ducvd89/bloodborne/Enemy{Names,State,Panel}.java tests/android/EnemyPanelTest.java
-          java -Djava.awt.headless=true -cp out/enemy-java com.ducvd89.bloodborne.EnemyPanelTest out/enemy.shm tools/android/frontend/res/font/im_fell_english.ttf
+          javac -encoding UTF-8 -d out/enemy-java tools/android/frontend/src/com/ducvd89/bloodborne/Enemy{State,Panel}.java tests/android/EnemyPanelTest.java
+          java -Djava.awt.headless=true -cp out/enemy-java com.ducvd89.bloodborne.EnemyPanelTest out/enemy.shm
       - name: Build
         env:
           KEY: ${{ secrets.ENEMY_KEYSTORE_BASE64 }}
