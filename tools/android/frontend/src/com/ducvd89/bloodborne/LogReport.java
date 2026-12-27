@@ -81,7 +81,6 @@ final class LogReport {
             tail(zip,new File(base,"logs/aot-build.log"),"aot-build.log",LOG_CAP,removed); // building the native code on the phone (AotBuildService)
             tail(zip,new File(base,"logs/aot-compile.txt"),"aot-compile.txt",LOG_CAP,removed); // the tool's compile.txt of the last run
             tail(zip,AtlasDoorLog.file(base),"atlas-doors.log",LOG_CAP,removed); // the map's door-flag calibration log (Atlas, Debug), when it was on
-            tail(zip,new File(base,"enemy-target.txt"),"enemy-target.txt",LOG_CAP,removed); // where the enemy panel found the lock-on target
             String settings=settings(zip,new File(base,"bbport.ini"));
             String shaders=shaders(zip,new File(base,"logs/failed-shaders"));
             summary.append(deviceLines(activity,facts,chip,base));

@@ -172,20 +172,46 @@ final class AtlasDialog {
         enemyHead.setTypeface(Typeface.DEFAULT,Typeface.BOLD); enemyHead.setPadding(0,dp(12),0,dp(2)); box.addView(enemyHead);
         Switch enemy=new Switch(activity); enemy.setText("Show the locked-on enemy"); enemy.setTextSize(15); enemy.setPadding(0,dp(6),0,dp(6));
         enemy.setChecked(screen.enemyPanel()); box.addView(enemy);
-        final TextView enemyStatus=note(box,screen.describeEnemies(),0.9f); enemyStatus.setTextColor(0xffc6ad76);
-        Switch enemyDrops=new Switch(activity); enemyDrops.setText("Item drops"); enemyDrops.setTextSize(15); enemyDrops.setPadding(0,dp(6),0,dp(6));
-        enemyDrops.setChecked(screen.enemyDrops()); enemyDrops.setOnCheckedChangeListener((b,on) -> screen.setEnemyDrops(on)); box.addView(enemyDrops);
-        final Button again=new Button(activity); again.setAllCaps(false); again.setText("Set up lock-on again");
-        again.setVisibility(screen.enemyTargetKnown() ? View.VISIBLE : View.GONE);
-        again.setOnClickListener(v -> { screen.forgetEnemyTarget(); again.setVisibility(View.GONE); enemyStatus.setText(screen.describeEnemies()); });
-        box.addView(again,new LinearLayout.LayoutParams(-2,-2));
-        enemy.setOnCheckedChangeListener((b,on) -> {
-            screen.setEnemyPanel(on);
-            enemyStatus.setText(screen.describeEnemies()+(on && host.gameRunning() && !screen.launchedWithEnemies() ? "\nIt starts with the next start of the game." : ""));
+        final TextView enemyStatus=note(box,"",0.9f); enemyStatus.setTextColor(0xffc6ad76);
+        Runnable say=() -> {
+            String text=screen.describeEnemies();
+            if (text.isEmpty() && screen.enemyPanel() && host.gameRunning() && !screen.launchedWithEnemies()) text="It starts with the next start of the game.";
+            enemyStatus.setText(text); enemyStatus.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        };
+        say.run();
+        enemy.setOnCheckedChangeListener((b,on) -> { screen.setEnemyPanel(on); say.run(); });
+        final String[] parts={AtlasScreen.PREF_ENEMY_DAMAGE,AtlasScreen.PREF_ENEMY_POISE,AtlasScreen.PREF_ENEMY_DROPS,AtlasScreen.PREF_ENEMY_GEMS};
+        String[] partNames={"Damage taken and resistances","Poise and super armor","Item drops","Blood gem details"};
+        for (int i=0;i<parts.length;++i) {
+            final String part=parts[i];
+            Switch s=new Switch(activity); s.setText(partNames[i]); s.setTextSize(15); s.setPadding(0,dp(6),0,dp(6));
+            s.setChecked(screen.enemyPart(part)); s.setOnCheckedChangeListener((b,on) -> screen.setEnemyPart(part,on)); box.addView(s);
+        }
+        TextView enemySizeHead=new TextView(activity); enemySizeHead.setText("Panel size"); enemySizeHead.setTextSize(15); enemySizeHead.setPadding(0,dp(8),0,dp(2)); box.addView(enemySizeHead);
+        RadioGroup enemySize=new RadioGroup(activity); enemySize.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i=0;i<printNames.length;++i) {
+            RadioButton r=new RadioButton(activity); r.setId(View.generateViewId()); r.setText(printNames[i]); r.setTextSize(15); r.setPadding(0,0,dp(14),0); enemySize.addView(r);
+            if (i==screen.enemySize()) enemySize.check(r.getId());
+        }
+        enemySize.setOnCheckedChangeListener((g,id) -> { for (int i=0;i<g.getChildCount();++i) if (g.getChildAt(i).getId()==id) screen.setEnemySize(i); });
+        box.addView(enemySize);
+        final TextView attackLabel=new TextView(activity); attackLabel.setTextSize(15); attackLabel.setPadding(0,dp(8),0,0); attackLabel.setText("Your attack: "+screen.enemyAttack());
+        box.addView(attackLabel);
+        SeekBar attack=new SeekBar(activity); attack.setMax((AtlasScreen.ENEMY_ATTACK_MAX-AtlasScreen.ENEMY_ATTACK_MIN)/AtlasScreen.ENEMY_ATTACK_STEP);
+        attack.setProgress((screen.enemyAttack()-AtlasScreen.ENEMY_ATTACK_MIN)/AtlasScreen.ENEMY_ATTACK_STEP);
+        attack.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar,int progress,boolean user) {
+                int value=AtlasScreen.ENEMY_ATTACK_MIN+progress*AtlasScreen.ENEMY_ATTACK_STEP;
+                attackLabel.setText("Your attack: "+value);
+                if (user) screen.setEnemyAttack(value);
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
-        note(box,"Name, health, defenses, resistances and drops, next to the mini map's place; it works without the map. The numbers are the game's own "
-            +"parameters: slash, blunt and thrust are added to the physical defense, and area or New Game+ scaling is not included. A drop's chance is its share of "
-            +"its item lot; + means Discovery raises it. The resistances have the names of the game's files (poison, disease, bleed, curse).",0.65f);
+        box.addView(attack,new LinearLayout.LayoutParams(-1,-2));
+        note(box,"Lock on to an enemy: the panel shows next to the mini map's place, with or without the map. Damage taken is how much of a hit as strong as "
+            +"your attack gets through; gold is what hurts it most. Super armor is what its current move adds to its poise. Drop chances count your Discovery, "
+            +"and a gem's odds the chalice's rites. ~ marks a rough figure.",0.65f);
 
         TextView debug=new TextView(activity); debug.setText("Debug"); debug.setTextSize(15);
         debug.setTypeface(Typeface.DEFAULT,Typeface.BOLD); debug.setPadding(0,dp(12),0,dp(2)); box.addView(debug);

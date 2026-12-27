@@ -52,7 +52,9 @@ import java.util.function.BooleanSupplier;
 final class AtlasScreen implements DisplayManager.DisplayListener {
     static final String PREF_ENABLED="atlas_enabled", PREF_PICKUPS="atlas_pickups", PREF_NPC="atlas_npc", PREF_FOG="atlas_fog",
         PREF_MODE="atlas_mode", PREF_METERED_NOTICE="atlas_update_notice", PREF_ALPHA="atlas_float_alpha", PREF_PRINT_SIZE="atlas_print_size", PREF_DISPLAY="atlas_display", PREF_DOOR_LOG=AtlasDoorLog.PREF,
-        PREF_ENEMY="enemy_panel", PREF_ENEMY_DROPS="enemy_panel_drops";
+        PREF_ENEMY="enemy_panel", PREF_ENEMY_DAMAGE="enemy_panel_damage", PREF_ENEMY_POISE="enemy_panel_poise", PREF_ENEMY_DROPS="enemy_panel_drops",
+        PREF_ENEMY_GEMS="enemy_panel_gems", PREF_ENEMY_SIZE="enemy_panel_size", PREF_ENEMY_ATTACK="enemy_panel_attack";
+    static final int ENEMY_ATTACK_MIN=100, ENEMY_ATTACK_MAX=1000, ENEMY_ATTACK_STEP=20;
     static final String MODE_SCREEN="screen2", MODE_FLOAT="float", MODE_BOTH="both";
     static final int ALPHA_MIN=20, ALPHA_MAX=100, ALPHA_STEP=5, ALPHA_DEFAULT=50;
     /** The floating map is redrawn at most about 15 times a second, and only when the player or the flags changed. */
@@ -90,7 +92,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
     private long lastPrefs, lastMini;
     private Runnable configListener;
     // the enemy panel: next to the mini map's place, on the game's screen, whether or not the map is on
-    private final EnemyState enemies; private EnemyView enemyView; private volatile boolean launchedWithEnemies; private long lastEnemy;
+    private final EnemyState enemies; private EnemyView enemyView; private volatile boolean launchedWithEnemies; private long lastEnemy; private String enemyRoom="";
     private boolean sMode, fMode; // the effective mode (see mode()), refreshed when displays or settings change
     private final Map<Integer,Integer> addedOrder=new HashMap<>(); private int addedCounter;
     // what the floating map last drew
@@ -159,42 +161,53 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
     private void applyFloat() { if (mini!=null) mini.setAlpha(floatAlpha()/100f); }
     // ---- the enemy panel ----
 
-    /** The panel with the locked-on enemy's stats (runtime_enemy.c publishes them, EnemyState reads them). On by default; it does not
-     *  need the map or its data. */
+    /** The panel with the locked-on enemy's stats (src/enemy reads the game and draws it, EnemyView shows it). On by default; it does
+     *  not need the map or its data. */
     boolean enemyPanel() { return prefs.getBoolean(PREF_ENEMY,true); }
-    boolean enemyDrops() { return prefs.getBoolean(PREF_ENEMY_DROPS,true); }
     void setEnemyPanel(boolean on) { prefs.edit().putBoolean(PREF_ENEMY,on).apply(); if (enemyView!=null) enemyView.clear(); ensureTick(); updateEnemy(false); }
-    void setEnemyDrops(boolean on) { prefs.edit().putBoolean(PREF_ENEMY_DROPS,on).apply(); if (enemyView!=null) enemyView.setDrops(on); }
+    boolean enemyPart(String key) { return prefs.getBoolean(key,true); }
+    void setEnemyPart(String key,boolean on) { prefs.edit().putBoolean(key,on).apply(); enemyRoom(true); }
+    /** 0 small, 1 medium, 2 large. */
+    int enemySize() { return Math.max(0,Math.min(2,prefs.getInt(PREF_ENEMY_SIZE,1))); }
+    void setEnemySize(int size) { prefs.edit().putInt(PREF_ENEMY_SIZE,size).apply(); enemyRoom(true); }
+    /** The hit that "damage taken" is worked out for. */
+    int enemyAttack() { return Math.max(ENEMY_ATTACK_MIN,Math.min(ENEMY_ATTACK_MAX,prefs.getInt(PREF_ENEMY_ATTACK,300))); }
+    void setEnemyAttack(int attack) { prefs.edit().putInt(PREF_ENEMY_ATTACK,attack).apply(); enemyRoom(true); }
     boolean launchedWithEnemies() { return launchedWithEnemies; }
-    private File enemyTarget() { return new File(base,"enemy-target.txt"); }
-    boolean enemyTargetKnown() { return enemyTarget().isFile(); }
-    /** Forgets where the game keeps the lock-on target: the running game looks for it again within a second. */
-    void forgetEnemyTarget() { enemyTarget().delete(); }
-    /** For the dialog: what the panel knows. */
+    /** For the dialog: whether the panel works. */
     String describeEnemies() {
-        if (!enemyPanel()) return "";
-        if (enemies.mapped && enemies.search==EnemyState.MISMATCH) return "This game build is not the supported 1.09: no enemy stats.";
-        if (enemyTargetKnown()) return "Lock-on is set up: the panel shows the enemy you are locked on to.";
-        return "Lock-on is not set up yet: in the game, lock on to an enemy and release it with R3 twice, about a second apart ("+Math.min(3,enemies.confirmed)
-            +" of 3 presses confirmed). Until then the panel shows the last enemy you hit.";
+        return enemyPanel() && enemies.mapped && enemies.state==EnemyState.MISMATCH ? "This game build is not the supported 1.09: no enemy stats." : "";
     }
     /** The panel's view, for the game's layout (it fills it and takes no touches). */
-    EnemyView createEnemy(Context context) {
-        enemyView=new EnemyView(context,titleFace); enemyView.setDrops(enemyDrops());
-        return enemyView;
-    }
+    EnemyView createEnemy(Context context) { enemyView=new EnemyView(context); return enemyView; }
     private boolean enemyWanted() { return enemyView!=null && resumed && launchedWithEnemies && enemyPanel(); }
+    private File enemyOptions() { return new File(base,"enemy-panel.txt"); }
+    /** Tells the game process the panel's room and parts when they changed (or always: a setting did). It reads the file a few times a second. */
+    private void enemyRoom(boolean always) {
+        if (enemyView==null) return;
+        enemyView.setSize(new float[]{.85f,1,1.2f}[enemySize()]);
+        String room=enemyView.room();
+        if (room!=null) enemyRoom=room; else if (!always) return;
+        String text=enemyRoom+"defenses="+enemyPart(PREF_ENEMY_DAMAGE)+"\npoise="+enemyPart(PREF_ENEMY_POISE)+"\ndrops="+enemyPart(PREF_ENEMY_DROPS)
+            +"\ngems="+enemyPart(PREF_ENEMY_GEMS)+"\nattack="+enemyAttack()+"\n";
+        File file=enemyOptions(), next=new File(base,"enemy-panel.txt.tmp");
+        try {
+            java.nio.file.Files.write(next.toPath(),text.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            java.nio.file.Files.move(next.toPath(),file.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (java.io.IOException | RuntimeException e) { android.util.Log.w("Bloodborne","enemy panel: "+e); }
+    }
     /** From the poll loop, at most ~15 times a second. */
     private void driveEnemy(long now) {
         if (now-lastEnemy<MINI_INTERVAL_MS) return;
         lastEnemy=now;
+        enemyRoom(false);
         boolean changed=enemies.poll();
-        updateEnemy(enemyView.feed(enemies,changed,now));
+        updateEnemy(enemyView.feed(enemies,changed));
     }
     private void updateEnemy(boolean have) {
         if (enemyView==null) return;
         enemyView.setMiniShown(mini!=null && mini.getVisibility()==View.VISIBLE);
-        int visibility=have && !destroyed && enemyWanted() && !gamePaused && !suppressed && !fullOpen ? View.VISIBLE : View.GONE;
+        int visibility=have && !destroyed && enemyWanted() && !gamePaused && !suppressed && !fullOpen ? View.VISIBLE : View.INVISIBLE;
         if (enemyView.getVisibility()!=visibility) enemyView.setVisibility(visibility);
     }
 
@@ -687,12 +700,12 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
         launchedWithAtlas=false;
         main.post(() -> { state.reset(); everValid=false; miniFed=false; miniDirty=false; sMapped=true; updateMini(); });
         launchedWithEnemies=enemyPanel();
-        if (launchedWithEnemies) { // the enemy panel's shared file, and where the lock-on target it found is kept
+        if (launchedWithEnemies) { // the enemy panel's shared file, and its options
             File shm=new File(base,"enemy.shm"); shm.delete();
             extra.add("BB_ENEMY_FILE="+shm.getPath());
-            extra.add("BB_ENEMY_TARGET_FILE="+enemyTarget().getPath());
+            extra.add("BB_ENEMY_OPTIONS_FILE="+enemyOptions().getPath());
         }
-        main.post(() -> { enemies.reset(); if (enemyView!=null) enemyView.clear(); updateEnemy(false); ensureTick(); });
+        main.post(() -> { enemies.reset(); if (enemyView!=null) enemyView.clear(); enemyRoom(true); updateEnemy(false); ensureTick(); });
         if (!wanted()) return;
         try {
             AtlasModel m=model();
