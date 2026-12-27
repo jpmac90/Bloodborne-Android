@@ -742,11 +742,16 @@ static ABI int32_t pad_close(int32_t handle) {
     if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     opened=0; return 0;
 }
+uint32_t runtime_pad_r3_presses; /* for runtime_enemy.c */
 static ABI int32_t pad_read_state(int32_t handle, PadData *data) {
     if (handle!=PAD_HANDLE || !opened) return ERR_INVALID_HANDLE;
     if (!data) return ERR_INVALID_ARG;
     pthread_mutex_lock(&lock);
     sample(data); ++reads;
+    static int r3_down;
+    const int r3=(data->buttons & BTN_R3)!=0;
+    if (r3 && !r3_down) __atomic_add_fetch(&runtime_pad_r3_presses,1,__ATOMIC_RELEASE);
+    r3_down=r3;
     pthread_mutex_unlock(&lock);
     return 0;
 }
