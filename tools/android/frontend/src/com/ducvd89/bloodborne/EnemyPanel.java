@@ -69,12 +69,14 @@ final class EnemyPanel {
         float part=e.maxHp>0 ? Math.max(0,Math.min(1,e.hp/(float)e.maxHp)) : 0;
         pen.box(x,y+dp,right,y+13*dp,2*dp,EMPTY);
         if (part>0) pen.box(x,y+dp,Math.max(x+2*dp,x+(right-x)*part),y+13*dp,2*dp,HEALTH);
-        pen.text(e.hp+" / "+e.maxHp,x+4*dp,y+11*dp,BOLD,NORMAL*dp,LIGHT);
         String percent=Math.round(part*100)==0 && e.hp>0 ? "<1%" : Math.round(part*100)+"%";
-        pen.text(percent,right-4*dp-pen.width(percent,BOLD,NORMAL*dp),y+11*dp,BOLD,NORMAL*dp,LIGHT);
+        String health=e.hp+" / "+e.maxHp;
+        float bar=shrink(NORMAL*dp,pen.width(health,BOLD,NORMAL*dp)+pen.width(percent,BOLD,NORMAL*dp),right-x-14*dp);
+        pen.text(health,x+4*dp,y+11*dp,BOLD,bar,LIGHT);
+        pen.text(percent,right-4*dp-pen.width(percent,BOLD,bar),y+11*dp,BOLD,bar,LIGHT);
         y+=16*dp;
         if (!e.is(EnemyState.PARAMS)) {
-            y+=LINE*dp; pen.text("Its stats were not found",x,y-3*dp,BODY,SMALL*dp,DIM);
+            y+=LINE*dp; pen.text(fit(pen,"Its stats were not found",BODY,SMALL*dp,right-x),x,y-3*dp,BODY,SMALL*dp,DIM);
         } else {
             y=heading(pen,"Defense",x,y,dp);
             y=row(pen,x,right,y,dp,"Physical",""+e.physical,"Arcane",""+e.arcane);
@@ -113,11 +115,13 @@ final class EnemyPanel {
     }
     private static void pair(Pen pen,float from,float to,float y,float dp,String label,String value) {
         float size=SMALL*dp, w=pen.width(value,BOLD,size), l=pen.width(label,BODY,size);
-        if (l+w+3*dp>to-from) size*=Math.max(.7f,(to-from-3*dp)/(l+w));
+        size=shrink(size,l+w,to-from-3*dp);
         w=pen.width(value,BOLD,size);
         pen.text(label,from,y-3*dp,BODY,size,DIM);
         pen.text(value,to-w,y-3*dp,BOLD,size,LIGHT);
     }
+    /** The text size at which something that is wide at this size fits the room (a phone's font may be wider than the usual one). */
+    private static float shrink(float size,float wide,float room) { return wide>room && room>0 ? size*room/wide*.99f : size; }
     private static String signed(int v) { return v>0 ? "+"+v : v<0 ? "\u2212"+(-v) : "0"; }
     private static String fit(Pen pen,String text,int face,float size,float room) {
         if (pen.width(text,face,size)<=room) return text;
