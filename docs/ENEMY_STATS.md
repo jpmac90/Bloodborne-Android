@@ -8,7 +8,10 @@ kind, poison resistances, live poise and super armor, and item drops with their 
 there is no room under the map, the panel goes beside it. It also works with the map turned off. The settings are in
 **Menu > Hunter's Atlas > Enemy stats**.
 
-**New in 1.5.0:** this is now the same panel as the Enemy Stats plugin 1.5.0 for bbhost on the PC, compiled from the same source
+**New in 1.5.1:** the panel showed whoever the hunter turned to, such as the Doll, and not who was locked on to. It now reads the game's
+lock-on manager: the panel is up only while you are locked on, and shows that target.
+
+**New in 1.5.0:** this is now the same panel as the Enemy Stats plugin for bbhost on the PC, compiled from the same source
 (`src/enemy`). Lock-on needs no setup any more.
 
 ## Get an APK
@@ -57,7 +60,8 @@ then asks you to remove the older enemy stats app first, so back up its saves be
 
 ## If something is wrong
 
-Send **Menu > Report a problem**: the lines that start with `Enemy:` in `android-game.log` say what was found.
+Send **Menu > Report a problem**: the lines that start with `Enemy:` in `android-game.log` say what was found. The `lock-on` ones say
+whether the game had you locked on, and to whom.
 
 ## How it works
 
@@ -65,7 +69,8 @@ Send **Menu > Report a problem**: the lines that start with `Enemy:` in `android
 memory on a thread of its own, through a pipe, so a bad address is an error and never a crash. It writes nothing to the game and hooks
 nothing. The finished drawing goes to the app in `enemy.shm`; the app tells it the room the panel has in `enemy-panel.txt`.
 
-Lock-on, poise, table and flag addresses are those bbhost documents for game version 1.09.
+Poise, table and flag addresses are those bbhost documents for game version 1.09. The lock-on switch is bbhost's as well; the list of lock-on
+points next to it is laid out as Smithbox documents it for the engine's other games, and checked as it is read.
 
 ## Tested
 
@@ -77,6 +82,7 @@ Lock-on, poise, table and flag addresses are those bbhost documents for game ver
 ## Sources
 
 - bbhost, https://github.com/droogie/bbhost (GPL-3.0-or-later): the addresses above; its plugin headers are in `third_party/bbhost`
+- Smithbox, https://github.com/vawser/Smithbox: the lock-on manager in Dark Souls 3, Sekiro and Elden Ring
 - Bloodborne-Android, https://github.com/ducvd89/Bloodborne-Android, and Hunter's Atlas: the mini map this sits next to
 - BBCalc by praske; "Damage Calculation" and "Tomb Prospector Research", https://www.bloodborne-wiki.com: defenses, damage, gem shapes
 - Hex Research Central (Tomb Prospectors): gem recipes and odds
