@@ -91,7 +91,13 @@ if [[ ! -f out/libatrac9.a || -n $(find third_party/LibAtrac9/C/src -newer out/l
     for source in "${atrac9[@]}"; do "$CC" -std=c99 -O2 -g -w -c "$source" -o "out/atrac9/$(basename "${source%.c}").o"; done
     ar rcs out/libatrac9.a out/atrac9/*.o
 fi
-"$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -no-pie "${includes[@]}" -I. -Isrc src/probe.c "${runtime[@]}" src/vulkan_smoke.c out/libatrac9.a -lm "${gpu[@]}" "${cpu[@]}" "${libraries[@]}" -o out/bb-probe
+# The enemy panel (src/enemy, C++).
+enemy=()
+for source in host enemy_stats; do
+    "${CXX:-c++}" -std=c++17 -O2 -g -Wall -Wextra -DENEMY_STATS_COPIED_ROWS -DENEMY_STATS_MAX_TRIS=4096 -isystem third_party/bbhost/include -c "src/enemy/$source.cpp" -o "out/enemy-$source.o"
+    enemy+=("out/enemy-$source.o")
+done
+"$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -no-pie "${includes[@]}" -I. -Isrc src/probe.c "${runtime[@]}" src/vulkan_smoke.c "${enemy[@]}" out/libatrac9.a -lstdc++ -lm "${gpu[@]}" "${cpu[@]}" "${libraries[@]}" -o out/bb-probe
 echo "Built $PWD/out/bb-probe"
 # GPU check for run.sh (live_resolution=auto) and the launcher's gamepad list (--gamepads).
 "$CC" -std=c11 -O2 -Wall -Wextra -Werror "${includes[@]}" tools/gpu_capabilities.c "${libraries[@]}" -o out/bb-gpu-capabilities
@@ -116,13 +122,13 @@ if [[ ${1:-} == --test ]]; then
     out/content-test
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_atlas.c -o out/atlas-test
     out/atlas-test
-    "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_enemy.c -lm -o out/enemy-test
+    "${CXX:-c++}" -std=c++17 -O2 -g -Wall -Wextra -pthread -DENEMY_STATS_COPIED_ROWS -DENEMY_STATS_MAX_TRIS=4096 -isystem third_party/bbhost/include tests/test_enemy.cpp -o out/enemy-test
     BB_ENEMY_TEST_DUMP=out/enemy.shm out/enemy-test
     if command -v javac >/dev/null 2>&1; then # the app's reader and panel layout, without Android
         app=tools/android/frontend/src/com/ducvd89/bloodborne
         rm -rf out/enemy-java && mkdir -p out/enemy-java
-        javac -encoding UTF-8 -d out/enemy-java "$app"/Enemy{Names,State,Panel}.java tests/android/EnemyPanelTest.java
-        java -Djava.awt.headless=true -cp out/enemy-java com.ducvd89.bloodborne.EnemyPanelTest out/enemy.shm tools/android/frontend/res/font/im_fell_english.ttf
+        javac -encoding UTF-8 -d out/enemy-java "$app"/Enemy{State,Panel}.java tests/android/EnemyPanelTest.java
+        java -Djava.awt.headless=true -cp out/enemy-java com.ducvd89.bloodborne.EnemyPanelTest out/enemy.shm
     fi
     if [[ ${#cpu[@]} -gt 0 ]]; then
         "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_guest_cpu.c "${cpu[@]}" -o out/guest-cpu-test

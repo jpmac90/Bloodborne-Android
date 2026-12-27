@@ -22,3 +22,7 @@ copied, so no MIT notice is added for it. gpu/shader/v2_compat/shim/bbport_contr
 upstream's contributor attribution table, unmodified; the translator's output depends on it being
 intact. The shader scanner in tools/shader_scan is bbport's as well. Changed here: gpu/shader/v2/spirv
 declares a double type only for programs that use one (Adreno has no shaderFloat64).
+
+The enemy panel (src/enemy) is this modified version's own code. third_party/bbhost holds plugin headers of bbhost
+(https://github.com/droogie/bbhost, commit 058522a4185c3a2edbbe3fc3053f6f944e60ef68), unmodified, GPL-3.0-or-later (LICENSE) with the
+additional permission in third_party/bbhost/LICENSE-EXCEPTION; src/enemy/host.cpp follows bbhost's notes on the game's layout.
