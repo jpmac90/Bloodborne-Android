@@ -26,11 +26,11 @@ void runtime_start(uint64_t capabilities);
 /* Position and event-flag publisher for the Android app's map (src/runtime_atlas.c): with BB_ATLAS_FILE set,
  * starts a thread that reads the game's memory (the image, `size` bytes) and writes the shared file. */
 void runtime_atlas_start(void *image, uint64_t size);
-/* The locked-on enemy's stats for the app's panel (src/runtime_enemy.c): with BB_ENEMY_FILE set, starts a thread that
- * reads the game's memory and writes the shared file. */
-void runtime_enemy_start(void *image, uint64_t size);
-/* R3 presses in the pad state the game got (src/runtime_pad.c); the enemy reader finds the lock-on target with them. */
-extern uint32_t runtime_pad_r3_presses;
+/* The locked-on enemy's stats for the app's panel (src/enemy, C++): with BB_ENEMY_FILE set, starts a thread that reads the
+ * game's memory and draws the panel into the shared file. Weak: a build without src/enemy has no panel. */
+#ifndef _WIN32
+__attribute__((weak)) void runtime_enemy_start(void *image, uint64_t size);
+#endif
 uintptr_t runtime_resolve(const char *name, int is_data);
 void runtime_report(void);
 void runtime_finalize(void *dso);

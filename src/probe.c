@@ -1067,7 +1067,7 @@ int main(int argc, char **argv) {
 #ifndef _WIN32
     start_cheats(segments, ns);
     runtime_atlas_start(image, size);
-    runtime_enemy_start(image, size);
+    if (runtime_enemy_start) runtime_enemy_start(image, size);
     /* The guest main thread runs on a stack below 1 TiB like PS4 stacks. */
     enum { MAIN_STACK=8*1024*1024 };
     unsigned char *stack=runtime_low_map(MAIN_STACK,PROT_READ|PROT_WRITE);
