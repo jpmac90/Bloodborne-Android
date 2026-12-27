@@ -96,6 +96,7 @@ The app keeps a copy of the library in the game folder's `aot/`, so a game folde
 - **Mods** (.zip, .7z, .pkg) and **cheats** (infinite health and items).
 - **Online play** (1.2.0): co-op, PvP, notes and bloodstains through the community servers **Seamless Hunt** (account from seamlesshunt.com) or **The Hunter's Dream** (Discord sign-in). Online status badge on the game screen; cheats and pause are off while you play online. Seamless co-op is available as an experimental option.
 - **Hunter's Atlas live map** (1.1.0): your position, floors, lamps, pickups and NPCs on a second screen (the AYN Thor's other screen, or an external display), or as a floating mini map over the game. Based on [Hunter's Atlas](https://github.com/MikeTat1988/HuntersAtlas) by MikeTat1988; the map data (about 34 MB) is downloaded when you turn it on and updates itself.
+- **Enemy stats** (this modified version): the enemy you are locked on to, with health, defenses, resistances and drops, next to the mini map. See [docs/ENEMY_STATS.md](docs/ENEMY_STATS.md).
 - **Route finding on the map** (1.2.0): tap a lamp, item, NPC or any spot to get a route drawn as footprints, with ladders, lifts, drops, levers and doors (open, closed, which side opens). Hold the mini map for 2 seconds to open the full map over the game.
 - **Pause game** from the side menu; the game also pauses on its own when you leave the app or the screen turns off.
 - **Unified memory** (1.0.0): vertex and index data is shared by the game and the GPU instead of kept twice, about 8% less RAM.

@@ -116,6 +116,14 @@ if [[ ${1:-} == --test ]]; then
     out/content-test
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_atlas.c -o out/atlas-test
     out/atlas-test
+    "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_enemy.c -lm -o out/enemy-test
+    BB_ENEMY_TEST_DUMP=out/enemy.shm out/enemy-test
+    if command -v javac >/dev/null 2>&1; then # the app's reader and panel layout, without Android
+        app=tools/android/frontend/src/com/ducvd89/bloodborne
+        rm -rf out/enemy-java && mkdir -p out/enemy-java
+        javac -encoding UTF-8 -d out/enemy-java "$app"/Enemy{Names,State,Panel}.java tests/android/EnemyPanelTest.java
+        java -Djava.awt.headless=true -cp out/enemy-java com.ducvd89.bloodborne.EnemyPanelTest out/enemy.shm tools/android/frontend/res/font/im_fell_english.ttf
+    fi
     if [[ ${#cpu[@]} -gt 0 ]]; then
         "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_guest_cpu.c "${cpu[@]}" -o out/guest-cpu-test
         out/guest-cpu-test
