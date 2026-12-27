@@ -107,6 +107,7 @@ public final class MainActivity extends Activity {
     private LinearLayout nativeCpuItem;
     private NativeRequiredView nativeRequired;
     private AtlasView atlasMini, atlasFull;
+    private EnemyView enemyPanel; // the locked-on enemy's stats, next to the mini map's place
     /** The full-screen map over the game is open (opened by holding the mini map): the controller is hidden, the mini map too. */
     private boolean fullMapOpen;
     /** Online play: the choices (OnlineSettings), the menu (OnlineDialog), its drawer row, and the game's own short notices
@@ -236,6 +237,8 @@ public final class MainActivity extends Activity {
         // notices, the scrim and the drawer. It is not clickable (AtlasView mini), so touches go to what is under it.
         atlasMini=atlas.createMini(this);
         screen.addView(atlasMini,frame(dp(120),dp(120),Gravity.TOP|Gravity.LEFT));
+        enemyPanel=atlas.createEnemy(this);
+        screen.addView(enemyPanel,frame(-1,-1,Gravity.FILL));
         screen.addView(controllerOverlay,frame(-1,-1,Gravity.CENTER));
         // The full-screen map: above the controller and the mini map, below the notices, the scrim and the drawer.
         atlasFull=atlas.createFull(this);
@@ -1004,6 +1007,7 @@ public final class MainActivity extends Activity {
         if (atlasMini==null || side<=0) return;
         if (left==miniL && top==miniT && side==miniS) return;
         miniL=left; miniT=top; miniS=side;
+        if (enemyPanel!=null) enemyPanel.placeMini(left,top,side);
         // Not during the layout pass that reported it.
         atlasMini.post(() -> {
             FrameLayout.LayoutParams p=frame(miniS,miniS,Gravity.TOP|Gravity.LEFT);

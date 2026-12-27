@@ -168,6 +168,25 @@ final class AtlasDialog {
         box.addView(printGroup);
         note(box,"The size of the route's footprints on the maps.",0.65f);
 
+        TextView enemyHead=new TextView(activity); enemyHead.setText("Enemy stats"); enemyHead.setTextSize(15);
+        enemyHead.setTypeface(Typeface.DEFAULT,Typeface.BOLD); enemyHead.setPadding(0,dp(12),0,dp(2)); box.addView(enemyHead);
+        Switch enemy=new Switch(activity); enemy.setText("Show the locked-on enemy"); enemy.setTextSize(15); enemy.setPadding(0,dp(6),0,dp(6));
+        enemy.setChecked(screen.enemyPanel()); box.addView(enemy);
+        final TextView enemyStatus=note(box,screen.describeEnemies(),0.9f); enemyStatus.setTextColor(0xffc6ad76);
+        Switch enemyDrops=new Switch(activity); enemyDrops.setText("Item drops"); enemyDrops.setTextSize(15); enemyDrops.setPadding(0,dp(6),0,dp(6));
+        enemyDrops.setChecked(screen.enemyDrops()); enemyDrops.setOnCheckedChangeListener((b,on) -> screen.setEnemyDrops(on)); box.addView(enemyDrops);
+        final Button again=new Button(activity); again.setAllCaps(false); again.setText("Set up lock-on again");
+        again.setVisibility(screen.enemyTargetKnown() ? View.VISIBLE : View.GONE);
+        again.setOnClickListener(v -> { screen.forgetEnemyTarget(); again.setVisibility(View.GONE); enemyStatus.setText(screen.describeEnemies()); });
+        box.addView(again,new LinearLayout.LayoutParams(-2,-2));
+        enemy.setOnCheckedChangeListener((b,on) -> {
+            screen.setEnemyPanel(on);
+            enemyStatus.setText(screen.describeEnemies()+(on && host.gameRunning() && !screen.launchedWithEnemies() ? "\nIt starts with the next start of the game." : ""));
+        });
+        note(box,"Name, health, defenses, resistances and drops, next to the mini map's place; it works without the map. The numbers are the game's own "
+            +"parameters: slash, blunt and thrust are added to the physical defense, and area or New Game+ scaling is not included. A drop's chance is its share of "
+            +"its item lot; + means Discovery raises it. The resistances have the names of the game's files (poison, disease, bleed, curse).",0.65f);
+
         TextView debug=new TextView(activity); debug.setText("Debug"); debug.setTextSize(15);
         debug.setTypeface(Typeface.DEFAULT,Typeface.BOLD); debug.setPadding(0,dp(12),0,dp(2)); box.addView(debug);
         Switch doors=new Switch(activity); doors.setText("Log door flags"); doors.setTextSize(15); doors.setPadding(0,dp(6),0,dp(6));

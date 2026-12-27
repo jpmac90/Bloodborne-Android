@@ -51,7 +51,8 @@ import java.util.function.BooleanSupplier;
  *  views (the file is read once per tick). */
 final class AtlasScreen implements DisplayManager.DisplayListener {
     static final String PREF_ENABLED="atlas_enabled", PREF_PICKUPS="atlas_pickups", PREF_NPC="atlas_npc", PREF_FOG="atlas_fog",
-        PREF_MODE="atlas_mode", PREF_METERED_NOTICE="atlas_update_notice", PREF_ALPHA="atlas_float_alpha", PREF_PRINT_SIZE="atlas_print_size", PREF_DISPLAY="atlas_display", PREF_DOOR_LOG=AtlasDoorLog.PREF;
+        PREF_MODE="atlas_mode", PREF_METERED_NOTICE="atlas_update_notice", PREF_ALPHA="atlas_float_alpha", PREF_PRINT_SIZE="atlas_print_size", PREF_DISPLAY="atlas_display", PREF_DOOR_LOG=AtlasDoorLog.PREF,
+        PREF_ENEMY="enemy_panel", PREF_ENEMY_DROPS="enemy_panel_drops";
     static final String MODE_SCREEN="screen2", MODE_FLOAT="float", MODE_BOTH="both";
     static final int ALPHA_MIN=20, ALPHA_MAX=100, ALPHA_STEP=5, ALPHA_DEFAULT=50;
     /** The floating map is redrawn at most about 15 times a second, and only when the player or the flags changed. */
@@ -88,6 +89,8 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
     private boolean gamePaused, suppressed, everValid, miniFed, miniDirty;
     private long lastPrefs, lastMini;
     private Runnable configListener;
+    // the enemy panel: next to the mini map's place, on the game's screen, whether or not the map is on
+    private final EnemyState enemies; private EnemyView enemyView; private volatile boolean launchedWithEnemies; private long lastEnemy;
     private boolean sMode, fMode; // the effective mode (see mode()), refreshed when displays or settings change
     private final Map<Integer,Integer> addedOrder=new HashMap<>(); private int addedCounter;
     // what the floating map last drew
@@ -97,6 +100,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
         this.activity=activity; this.base=base;
         prefs=activity.getSharedPreferences("bloodborne",Context.MODE_PRIVATE);
         state=new AtlasState(new File(base,"atlas.shm"));
+        enemies=new EnemyState(new File(base,"enemy.shm"));
         nav=new AtlasNav(base,prefs,main);
         doorLog=new AtlasDoorLog(base,jobs);
         nav.setListener(() -> { miniDirty=true; if (view!=null) view.invalidate(); if (mini!=null) mini.invalidate(); if (full!=null && fullOpen) full.invalidate(); });
@@ -153,15 +157,56 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
     }
     void setFloatAlpha(int percent) { prefs.edit().putInt(PREF_ALPHA,Math.max(ALPHA_MIN,Math.min(ALPHA_MAX,percent))).apply(); applyFloat(); }
     private void applyFloat() { if (mini!=null) mini.setAlpha(floatAlpha()/100f); }
+    // ---- the enemy panel ----
+
+    /** The panel with the locked-on enemy's stats (runtime_enemy.c publishes them, EnemyState reads them). On by default; it does not
+     *  need the map or its data. */
+    boolean enemyPanel() { return prefs.getBoolean(PREF_ENEMY,true); }
+    boolean enemyDrops() { return prefs.getBoolean(PREF_ENEMY_DROPS,true); }
+    void setEnemyPanel(boolean on) { prefs.edit().putBoolean(PREF_ENEMY,on).apply(); if (enemyView!=null) enemyView.clear(); ensureTick(); updateEnemy(false); }
+    void setEnemyDrops(boolean on) { prefs.edit().putBoolean(PREF_ENEMY_DROPS,on).apply(); if (enemyView!=null) enemyView.setDrops(on); }
+    boolean launchedWithEnemies() { return launchedWithEnemies; }
+    private File enemyTarget() { return new File(base,"enemy-target.txt"); }
+    boolean enemyTargetKnown() { return enemyTarget().isFile(); }
+    /** Forgets where the game keeps the lock-on target: the running game looks for it again within a second. */
+    void forgetEnemyTarget() { enemyTarget().delete(); }
+    /** For the dialog: what the panel knows. */
+    String describeEnemies() {
+        if (!enemyPanel()) return "";
+        if (enemies.mapped && enemies.search==EnemyState.MISMATCH) return "This game build is not the supported 1.09: no enemy stats.";
+        if (enemyTargetKnown()) return "Lock-on is set up: the panel shows the enemy you are locked on to.";
+        return "Lock-on is not set up yet: in the game, lock on to an enemy and release it with R3 twice, about a second apart ("+Math.min(3,enemies.confirmed)
+            +" of 3 presses confirmed). Until then the panel shows the last enemy you hit.";
+    }
+    /** The panel's view, for the game's layout (it fills it and takes no touches). */
+    EnemyView createEnemy(Context context) {
+        enemyView=new EnemyView(context,titleFace); enemyView.setDrops(enemyDrops());
+        return enemyView;
+    }
+    private boolean enemyWanted() { return enemyView!=null && resumed && launchedWithEnemies && enemyPanel(); }
+    /** From the poll loop, at most ~15 times a second. */
+    private void driveEnemy(long now) {
+        if (now-lastEnemy<MINI_INTERVAL_MS) return;
+        lastEnemy=now;
+        boolean changed=enemies.poll();
+        updateEnemy(enemyView.feed(enemies,changed,now));
+    }
+    private void updateEnemy(boolean have) {
+        if (enemyView==null) return;
+        enemyView.setMiniShown(mini!=null && mini.getVisibility()==View.VISIBLE);
+        int visibility=have && !destroyed && enemyWanted() && !gamePaused && !suppressed && !fullOpen ? View.VISIBLE : View.GONE;
+        if (enemyView.getVisibility()!=visibility) enemyView.setVisibility(visibility);
+    }
+
     /** Called (main thread) when the map is turned on or off or its mode changes. */
     void setConfigListener(Runnable r) { configListener=r; }
     private void notifyConfig() { if (configListener!=null) configListener.run(); }
     /** The game is paused by the player: the floating map is hidden. */
     void setGamePaused(boolean paused) {
-        if (gamePaused!=paused) { gamePaused=paused; if (mini!=null) mini.setFootAnimation(!paused); if (full!=null) full.setFootAnimation(!paused); updateMini(); }
+        if (gamePaused!=paused) { gamePaused=paused; if (mini!=null) mini.setFootAnimation(!paused); if (full!=null) full.setFootAnimation(!paused); updateMini(); if (paused) updateEnemy(false); }
     }
     /** The layout editor is open: the editor draws the mini map's place, the view itself is hidden. */
-    void setSuppressed(boolean on) { if (suppressed!=on) { suppressed=on; updateMini(); } }
+    void setSuppressed(boolean on) { if (suppressed!=on) { suppressed=on; updateMini(); if (on) updateEnemy(false); } }
     boolean pickups() { return prefs.getBoolean(PREF_PICKUPS,true); }
     String npcMode() { String v=prefs.getString(PREF_NPC,"all"); return v.equals("new") || v.equals("hidden") ? v : "all"; }
     boolean fog() { return prefs.getBoolean(PREF_FOG,false); }
@@ -269,7 +314,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
         sync();
     }
     void destroy() {
-        destroyed=true; cancelUpdate(); nav.destroy(); sync(); state.close(); jobs.shutdownNow(); main.removeCallbacks(tick); ticking=false;
+        destroyed=true; cancelUpdate(); nav.destroy(); sync(); state.close(); enemies.close(); jobs.shutdownNow(); main.removeCallbacks(tick); ticking=false;
     }
     /** The setting or the pack changed. */
     void refresh() { sync(); notifyConfig(); }
@@ -295,7 +340,8 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
             if (full!=null && fullOpen) ensureData(full);
             ensureTick();
         } else hide();
-        applyFloat(); updateMini();
+        applyFloat(); updateMini(); ensureTick();
+        if (!resumed) updateEnemy(false);
     }
 
     @Override public void onDisplayAdded(int id) { main.post(() -> { addedOrder.put(id,++addedCounter); clearFailure(); displaysChanged(); }); }
@@ -551,7 +597,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
     }
 
     private boolean needTick() {
-        return !destroyed && (secondUp() || (mini!=null && resumed && wanted() && floatMode()) || (fullOpen && resumed && wanted()));
+        return !destroyed && (secondUp() || (mini!=null && resumed && wanted() && floatMode()) || (fullOpen && resumed && wanted()) || enemyWanted());
     }
     private boolean secondUp() { return (presentation!=null || atlasActivity!=null) && view!=null; }
     private void ensureTick() { if (!ticking && needTick()) { ticking=true; main.post(tick); } }
@@ -575,6 +621,7 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
                 if (lastMainId!=-2 && id!=lastMainId) { lastMainId=id; displaysChanged(); } else lastMainId=id;
             }
             if (mini!=null && resumed && wanted() && floatMode() && !fullOpen) driveMini(now);
+            if (enemyWanted()) driveEnemy(now);
             if (now-lastPrefs>1000) { lastPrefs=now; applyOptions(); applyFloat(); }
             main.postDelayed(this,33);
         }
@@ -639,6 +686,13 @@ final class AtlasScreen implements DisplayManager.DisplayListener {
     void prepareLaunch(List<String> extra) {
         launchedWithAtlas=false;
         main.post(() -> { state.reset(); everValid=false; miniFed=false; miniDirty=false; sMapped=true; updateMini(); });
+        launchedWithEnemies=enemyPanel();
+        if (launchedWithEnemies) { // the enemy panel's shared file, and where the lock-on target it found is kept
+            File shm=new File(base,"enemy.shm"); shm.delete();
+            extra.add("BB_ENEMY_FILE="+shm.getPath());
+            extra.add("BB_ENEMY_TARGET_FILE="+enemyTarget().getPath());
+        }
+        main.post(() -> { enemies.reset(); if (enemyView!=null) enemyView.clear(); updateEnemy(false); ensureTick(); });
         if (!wanted()) return;
         try {
             AtlasModel m=model();
