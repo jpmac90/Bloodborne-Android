@@ -49,10 +49,16 @@ for source in third_party/LibAtrac9/C/src/*.c; do
     "$clang" -std=c99 -O2 -w -fPIC -c "$source" -o "$out/atrac9/$(basename "${source%.c}").o"
 done
 "$llvm/bin/llvm-ar" rcs "$out/libatrac9.a" "$out"/atrac9/*.o
-# As build_bionic.sh links it.
+enemy=()
+for source in host enemy_stats; do
+    "$clang++" -std=c++17 -O2 -g "-ffile-prefix-map=$PWD/=" -Wall -Wextra -fPIC -DENEMY_STATS_COPIED_ROWS -DENEMY_STATS_MAX_TRIS=4096 -isystem third_party/bbhost/include \
+        -c "src/enemy/$source.cpp" -o "$out/enemy-$source.o"
+    enemy+=("$out/enemy-$source.o")
+done
+# As build_bionic.sh links it. libc++_shared.so is the release's own: libbbgpu.so needs it too.
 "$clang" -fuse-ld=lld -std=c11 -O2 -g "-ffile-prefix-map=$PWD/=" -Wall -Wextra -Werror -pthread -I. -Isrc \
-    src/probe.c src/runtime*.c src/vulkan_smoke.c "$out/libatrac9.a" -lm \
-    -L"$out/runtime" -lbbgpu -lbbcpu -Wl,-rpath,'$ORIGIN/../lib' -rdynamic -pie -o "$out/runtime/bb-probe"
+    src/probe.c src/runtime*.c src/vulkan_smoke.c "${enemy[@]}" "$out/libatrac9.a" -lm \
+    -L"$out/runtime" -lbbgpu -lbbcpu -lc++_shared -Wl,-rpath,'$ORIGIN/../lib' -rdynamic -pie -o "$out/runtime/bb-probe"
 "$llvm/bin/llvm-strip" --strip-debug "$out/runtime/bb-probe"
 
 echo "3/5 The app's Java"

@@ -101,8 +101,14 @@ done
 # -rdynamic: libbbgpu resolves runtime_* symbols against the executable. Linked against the NDK
 # sysroot only: no libvulkan, no loader of ours.
 links=(-L"$out/lib" -lbbgpu -lbbcpu -Wl,-rpath,'$ORIGIN/../lib' -rdynamic -pie)
+enemy=() # the enemy panel (src/enemy, C++)
+for source in host enemy_stats; do
+    "$llvm/bin/aarch64-linux-android$api-clang++" -std=c++17 -O2 -g -Wall -Wextra -fPIC -DENEMY_STATS_COPIED_ROWS -DENEMY_STATS_MAX_TRIS=4096 -isystem third_party/bbhost/include \
+        -c "src/enemy/$source.cpp" -o "$out/enemy-$source.o"
+    enemy+=("$out/enemy-$source.o")
+done
 "${cc[@]}" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -I"$prefix/include" -I. -Isrc \
-    src/probe.c src/runtime*.c src/vulkan_smoke.c "$out/libatrac9.a" -lm "${links[@]}" \
+    src/probe.c src/runtime*.c src/vulkan_smoke.c "${enemy[@]}" "$out/libatrac9.a" -lc++_shared -lm "${links[@]}" \
     -o "$out/bin/bb-probe"
 "${cc[@]}" -std=c11 -O2 -Wall -Wextra -Werror tools/android/kgsl_chip_id.c -pie -o "$out/bin/kgsl-chip-id"
 # bb-prepare: the game-preparation step (port of prepare_game.py), no Python or rootfs on the device.
