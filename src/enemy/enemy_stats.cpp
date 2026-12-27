@@ -15,9 +15,9 @@
 //   gems = true          # under a gem drop: its likely shape and effects
 //
 // Where it comes from:
-// - The lock-on: the game's lock-on handler sets the player's ChrIns +0xf8 while a target is held and writes the point locked
-//   onto at +0x100 each frame (plugins/hunter_cam/hunter_cam.cpp reads the same two). That point is on the target's body, and
-//   which character it belongs to is worked out here (Target): the one whose body it stays in.
+// - The lock-on: LOCK_TGT_MAN, the game's lock-on manager (see "The lock-on"): its switch says whether the player is locked on, its
+//   list of lock-on points whose point is held. The player's own +0xf8 and +0x100 are not enough: the game sets them as well for one
+//   the hunter only turns to, such as the Doll.
 // - The defenses: the enemy's NpcParam row, as the game loaded it, and the effects on it, which carry an area's, a dungeon's and New
 //   Game+'s scaling. def_phys is the defense against blood (gun) damage; def_slash, def_blow and def_thrust are percent on top of it
 //   for regular physical, blunt and thrust. ("BBCalc" by praske works 301 enemies out so; the tests check some of them.)
@@ -45,7 +45,7 @@ extern "C" BB_PLUGIN_EXPORT const BbPluginInfo bb_plugin_info = {
     0,
     "enemy_stats",
     "Enemy Stats",
-    "1.5.0",
+    "1.5.1",
     "John",
     "Shows the enemy you are locked on to: name, health, what hurts it, resistances, and item drops with their chances.",
 };
@@ -485,17 +485,106 @@ void log_gems(const Enemy& e) {
     }
 }
 
-// ---- The target -----------------------------------------------------------------
+// ---- The lock-on ----------------------------------------------------------------
 //
-// The game gives the point locked onto, not whose it is. Each frame every character gets a distance from that point to its body (a
-// capsule from its NpcParam row); the target's stays small however it moves, a bystander's does not, so the smoothed distances
-// tell them apart even in a pack. A point that jumps is a switch to another target, and the choice starts again.
+// LOCK_TGT_MAN (its slot 0x593e860). Its switches at +0x2820, one byte each: locked on, the button's request, drop the lock
+// (plugins/hunter_cam/hunter_cam.cpp has the same three). Before them, from +0x20, a pool of 64 lock-on points in range, 0xa0 bytes each, as
+// in the engine's other games (Smithbox, src/Andre/Andre.Memory/{DS3,SDT,ER}/Layouts/LockTgtMan.cs, LockOnCandidate.cs, LockOnPoint.cs):
+// the position first, at +0x88 the character's point, which has its owner's handle, at +0x90 flags, 0x20 the one held "or the one
+// a lock-on would pick". +0x2830 -> +0x60 is the follow camera, which turns to the point at +0x250 while locked on
+// (src/decomp/camera/follow_camera.cpp). Which of these hold in Bloodborne is checked as they are read: a point only counts
+// when it is where the camera or the hunter looks and names a character that is there.
+constexpr std::uint64_t kLockTgtMan = 0x593e860, kWorldChrMan = 0x593e878;
+constexpr std::size_t kPool = 0x20, kEntries = 64, kEntry = 0xa0;
+
+float apart(const float a[3], const float b[3]) { return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }
+
+struct Lock {
+    bool on = false, request = false, faced = false;  // faced: the hunter turns to someone (+0xf8), locked on or not
+    float camera[3] = {}, hunter[3] = {};             // the points the two look at
+    bool has_camera = false, has_hunter = false;
+    const float* point() const { return has_camera ? camera : has_hunter ? hunter : nullptr; }
+    float off(const float p[3]) const { return std::min(has_camera ? apart(p, camera) : 1e9f, has_hunter ? apart(p, hunter) : 1e9f); }
+};
+Lock read_lock(std::uint64_t player) {
+    Lock l;
+    const std::uint64_t man = pointer(kLockTgtMan);
+    std::uint8_t f[3] = {}, faced = 0;
+    if (!man || !read(man + 0x2820, &f)) return l;
+    l.on = f[0] != 0;
+    l.request = f[1] != 0;
+    l.faced = read(player + 0xf8, &faced) && faced;
+    if (!l.on) return l;
+    const auto point = [](std::uint64_t at, float (&p)[3]) {
+        return at >= 0x10000 && read(at, &p) && std::isfinite(p[0]) && std::isfinite(p[1]) && std::isfinite(p[2]) && (p[0] != 0.0f || p[1] != 0.0f || p[2] != 0.0f);
+    };
+    const std::uint64_t camera = pointer(pointer(man + 0x2830) + 0x60);
+    l.has_camera = camera && point(camera + 0x250, l.camera);
+    l.has_hunter = l.faced && point(player + 0x100, l.hunter);
+    return l;
+}
+// The character a lock-on point belongs to: its handle is in the point (at +0x78 in Sekiro), and nothing else in there looks like one.
+const BbChr* owner_of(std::uint64_t point, const std::vector<BbChr>& all) {
+    std::uint32_t words[0x90 / 4] = {};
+    if (point < 0x10000 || !read(point, &words)) return nullptr;
+    const auto who = [&](std::uint32_t handle) -> const BbChr* {
+        if (handle >> 28 != 1) return nullptr;
+        for (const BbChr& c : all)
+            if (c.handle == handle && !c.is_player) return &c;
+        return nullptr;
+    };
+    if (const BbChr* c = who(words[0x78 / 4])) return c;
+    for (const std::uint32_t w : words)
+        if (const BbChr* c = who(w)) return c;
+    return nullptr;
+}
+// The points of the pool that have an owner here, with how far each is from what is looked at.
+struct LockPoint {
+    const BbChr* owner;
+    float off;
+    bool marked;
+};
+std::vector<LockPoint> lock_points(const Lock& l, const std::vector<BbChr>& all) {
+    static std::array<std::uint8_t, kEntries * kEntry> pool;
+    std::vector<LockPoint> v;
+    const std::uint64_t man = pointer(kLockTgtMan);
+    if (!man || g.api->read(man + kPool, pool.data(), pool.size()) != 0) return v;
+    for (std::size_t i = 0; i < kEntries; ++i) {
+        const std::uint8_t* e = &pool[i * kEntry];
+        float p[3];
+        std::uint64_t point = 0;
+        std::memcpy(p, e, sizeof(p)), std::memcpy(&point, e + 0x88, 8);
+        if (const BbChr* c = owner_of(point, all))
+            v.push_back({c, std::isfinite(p[0]) && std::isfinite(p[1]) && std::isfinite(p[2]) ? l.off(p) : 1e9f, (e[0x90] & 0x20) != 0});
+    }
+    return v;
+}
+// The owner of the point that is held: the one that is where the camera or the hunter looks, else the only one marked. The game goes
+// on while the Android version reads, so the target may have moved a little between two reads.
+const BbChr* held(const std::vector<LockPoint>& points) {
+    const BbChr *best = nullptr, *marked = nullptr;
+    float best_score = 1e9f;
+    bool several = false;
+    for (const LockPoint& p : points) {
+        if (p.marked) several = several || (marked && marked != p.owner), marked = p.owner;
+        const float score = p.off - (p.marked ? 1.0f : 0.0f);
+        if (p.off < 1.5f && score < best_score) best_score = score, best = p.owner;
+    }
+    return best ? best : several ? nullptr : marked;
+}
+
+// ---- The target by its body --------------------------------------------------------
+//
+// For when the pool does not say: the locked-on point is known, not whose it is. Only characters with a point in the pool are asked,
+// unless none ever had one (the layout above would not be this game's then). Each frame every character gets a distance from that point to its body (a capsule from its
+// NpcParam row); the target's stays small however it moves, a bystander's does not, so the smoothed distances tell them apart even
+// in a pack. A point that jumps is a switch to another target, and the choice starts again.
 class Target {
 public:
     void reset() { seen_.clear(); have_ = false; handle_ = 0; }
     // The character locked onto, or nullptr.
     const BbChr* choose(const std::vector<BbChr>& all, const float point[3]) {
-        if (have_ && distance(point, last_) > 1.5f) reset();
+        if (have_ && apart(point, last_) > 1.5f) reset();
         std::copy(point, point + 3, last_);
         have_ = true;
         std::map<std::uint32_t, float> now;
@@ -516,19 +605,16 @@ public:
         }
         seen_.swap(now);
         handle_ = best ? best->handle : 0;
-        score_ = best_score;
         return best;
     }
-    float score() const { return score_; }
 
 private:
     static constexpr float kFar = 12.0f;  // metres: the largest bosses' lock points are off their own capsule
     std::map<std::uint32_t, float> seen_;
-    float last_[3] = {}, score_ = 0.0f;
+    float last_[3] = {};
     bool have_ = false;
     std::uint32_t handle_ = 0;
 
-    static float distance(const float a[3], const float b[3]) { return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }
     static float to_body(const BbChr& c, const float p[3]) {
         float height = 1.8f, radius = 0.4f;
         if (c.npc_param >= 0)
@@ -544,6 +630,62 @@ private:
 };
 
 Target g_target;
+bool g_pool_known = false;           // a point of the pool has had an owner: the pool is as described
+std::uint32_t g_held = 0;            // the handle locked on to
+std::uint32_t g_switch = 0;            // another one, seen once
+Clock::time_point g_held_at;         // when it was last seen so
+int g_lock_logged = 0;
+
+// The character locked on to, or nullptr.
+const BbChr* locked_on(const Lock& l, const std::vector<BbChr>& all, Clock::time_point now) {
+    const auto by_handle = [&](std::uint32_t handle) -> const BbChr* {
+        for (const BbChr& c : all)
+            if (handle && c.handle == handle && !c.is_player) return &c;
+        return nullptr;
+    };
+    std::vector<LockPoint> points;
+    const char* how = "nobody";
+    const BbChr* c = nullptr;
+    if (l.on) {
+        points = lock_points(l, all);
+        g_pool_known = g_pool_known || !points.empty();
+        c = held(points);
+        if (c) {
+            how = "by its lock-on point";
+            g_target.reset();
+        } else if (l.point()) {
+            std::vector<BbChr> some;
+            for (const BbChr& x : all)
+                if (!g_pool_known || std::any_of(points.begin(), points.end(), [&](const LockPoint& p) { return p.owner->handle == x.handle; })) some.push_back(x);
+            if (const BbChr* near = g_target.choose(some, l.point())) c = by_handle(near->handle), how = "by where it stands";
+        }
+    } else {
+        g_target.reset();
+    }
+    // One odd read is not a switch, nor the end of a lock.
+    if (c && g_held && c->handle != g_held && c->handle != g_switch && by_handle(g_held)) {
+        g_switch = c->handle;
+        c = by_handle(g_held);
+    } else if (c) {
+        g_held = c->handle;
+        g_switch = 0;
+        g_held_at = now;
+    } else if (g_held && now - g_held_at < std::chrono::milliseconds(l.on ? 400 : 120)) {
+        c = by_handle(g_held);
+    } else {
+        g_held = g_switch = 0;
+    }
+    // For checking all this against the game: every change of what it says.
+    static std::array<std::uint32_t, 4> said{};
+    const std::array<std::uint32_t, 4> now_says{l.on, l.faced && g_lock_logged < 60, c ? c->handle : 0, static_cast<std::uint32_t>(how[0] == 'n' ? 0 : how[3])};
+    if (said != now_says && g_lock_logged < 200) {
+        ++g_lock_logged;
+        g.log("enemy_stats: lock-on %s (button %d), the hunter turns to %s; camera's point %s, %zu lock-on points: c%04u, %s", l.on ? "on" : "off", l.request ? 1 : 0,
+              l.faced ? "someone" : "nobody", l.has_camera ? "known" : "not known", points.size(), c ? c->model : 0u, how);
+    }
+    said = now_says;
+    return c;
+}
 Enemy g_enemy;
 std::uint32_t g_enemy_handle = 0;
 std::uint32_t g_hunter = 0;  // the last target of the player's class, and its row
@@ -590,21 +732,16 @@ void draw() {
 void frame() {
     if (!g_show || !in_play()) {
         g_target.reset();
+        g_held = 0;
         take_down();
         return;
     }
     const auto now = Clock::now();
-    const std::vector<BbChr> all = g.characters();
-    const auto me = std::find_if(all.begin(), all.end(), [](const BbChr& c) { return c.is_player != 0; });
-    const std::uint64_t player = me == all.end() ? 0 : reinterpret_cast<std::uint64_t>(me->ins);
-    std::uint8_t locked = 0;
-    float point[3] = {};
-    const BbChr* c = nullptr;
-    if (player && read(player + 0xf8, &locked) && locked && read(player + 0x100, &point) && std::isfinite(point[0]) && std::isfinite(point[1]) &&
-        std::isfinite(point[2]))
-        c = g_target.choose(all, point);
-    else
-        g_target.reset();
+    const std::uint64_t player = pointer(pointer(kWorldChrMan) + 0x60);
+    const Lock lock = player ? read_lock(player) : Lock{};
+    std::vector<BbChr> all;
+    if (lock.on || g_held) all = g.characters();
+    const BbChr* c = locked_on(lock, all, now);
     BbChr known{};
     if (c) {
         known = *c;
@@ -630,8 +767,7 @@ void frame() {
     if (c->handle != g_enemy_handle || now - g_read_at > std::chrono::seconds(1)) {
         if (c->handle != g_enemy_handle && g_logged < 60) {
             ++g_logged;
-            g.log("enemy_stats: locked on to c%04u (NpcParam %d, HP %d/%d), its body %.2f from the lock point", c->model, c->npc_param, c->hp,
-                  c->max_hp, static_cast<double>(g_target.score()));
+            g.log("enemy_stats: locked on to c%04u (NpcParam %d, HP %d/%d)", c->model, c->npc_param, c->hp, c->max_hp);
         }
         const bool fresh = c->handle != g_enemy_handle;
         g_enemy = describe(*c, player);

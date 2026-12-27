@@ -315,7 +315,7 @@ bool fill(std::uint64_t ins, std::uint64_t player_class, BbChr* c) {
 }
 std::vector<BbChr> g_chars;  // this frame's
 bool g_listed = false;
-// The player, and while a target is held the characters near the point locked onto: nobody else can be it, and a world has hundreds.
+// The player and the characters around: a world has hundreds, and lock-on does not reach 60 metres. The panel asks only while locked on.
 void list_characters() {
     g_listed = true;
     g_chars.clear();
@@ -324,10 +324,11 @@ void list_characters() {
     if (!me || !fill(me, player_class, &c)) return;
     c.is_player = 1;
     g_chars.push_back(c);
-    std::uint8_t locked = 0;
-    float point[3] = {};
+    float here[3] = {};
     std::uint64_t sets[0x3e] = {};
-    if (!rd(me + 0xf8, &locked) || !locked || !rd(me + 0x100, &point) || !rd(man + 0x850, &sets)) return;
+    const std::uint64_t my_modules = ptr(me + 0x3b0), my_physics = my_modules ? ptr(my_modules + 0x68) : 0;
+    if (!my_physics || !rd(my_physics + 0x1e0, &here) || !rd(man + 0x850, &sets)) return;
+    std::memcpy(g_chars[0].pos, here, sizeof(here));
     std::unordered_set<std::uint64_t> seen{me};
     std::vector<std::uint8_t> entries;
     for (const std::uint64_t set : sets) {
@@ -342,7 +343,7 @@ void list_characters() {
             float pos[3] = {};
             const std::uint64_t modules = ptr(ins + 0x3b0), physics = modules ? ptr(modules + 0x68) : 0;
             if (!physics || !rd(physics + 0x1e0, &pos)) continue;
-            if (!(std::hypot(pos[0] - point[0], pos[1] - point[1], pos[2] - point[2]) < 60.0f)) continue;  // the largest are tens of metres
+            if (!(std::hypot(pos[0] - here[0], pos[1] - here[1], pos[2] - here[2]) < 60.0f)) continue;
             if (!fill(ins, player_class, &c)) continue;
             std::memcpy(c.pos, pos, sizeof(pos));
             g_chars.push_back(c);
